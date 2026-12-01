@@ -4,6 +4,7 @@ import type { AsyncSocket } from "bumps-webview-client/src/asyncSocket";
 import { configWithSVGDownloadButton } from "bumps-webview-client/src/plotly_extras";
 import { setupDrawLoop } from "bumps-webview-client/src/setupDrawLoop";
 import * as Plotly from "plotly.js/lib/core";
+import { renderSymlogPlot, snapSymlogThreshold } from "../plotlySymlog";
 import { COLORS } from "../colors";
 
 // const title = "Reflectivity";
@@ -11,8 +12,16 @@ const plot_div = ref<HTMLDivElement | null>(null);
 const plot_offset = ref(0);
 const plot_data = shallowRef<ModelData[][]>([]);
 const chisq_str = ref("");
+let symlogCleanup: (() => void) | null = null;
 
-const log_y = ref(true);
+const y_scale = ref<"linear" | "log" | "symlog">("log");
+const symlog_linthresh = ref(1e-6);
+const symlog_linthresh_exp = ref(-6);
+
+function snap_symlog_threshold() {
+  symlog_linthresh.value = snapSymlogThreshold(Math.pow(10, symlog_linthresh_exp.value));
+  draw_plot();
+}
 const log_x = ref(false);
 const show_resolution = ref(true);
 const apply_corrections = ref(true);
@@ -59,7 +68,7 @@ function generate_new_traces(model_data: ModelData[][], view: ReflectivityPlot, 
   switch (view) {
     case "Reflectivity": {
       let plot_index = 0;
-      const lin_y = !log_y.value;
+      const lin_y = y_scale.value !== "log";
       for (const model of model_data) {
         for (const xs of model) {
           const label = `${xs.label} ${xs.polarization}`;
@@ -123,7 +132,7 @@ function generate_new_traces(model_data: ModelData[][], view: ReflectivityPlot, 
           const label = `${xs.label} ${xs.polarization}`;
           const color = COLORS[plot_index % COLORS.length];
           const legendgroup = `group_${plot_index}`;
-          const lin_y = !log_y.value;
+          const lin_y = y_scale.value !== "log";
           const background_offset = apply_corrections.value ? xs.background : 0.0;
           const local_offset = lin_y ? plot_index * offset : 10 ** (plot_index * offset);
           const theory = xs.theory.map((y, i) => (y - background_offset) / (xs.fresnel[i] - background_offset));
@@ -364,7 +373,7 @@ async function fetch_and_draw() {
 
 async function change_plot_type() {
   if (reflectivity_type.value === "Spin Asymmetry") {
-    log_y.value = false;
+    y_scale.value = "linear";
   }
   await fetch_and_draw();
 }
@@ -389,7 +398,7 @@ async function draw_plot() {
       title: { text: yaxis_label },
       exponentformat: "power",
       showexponent: "all",
-      type: log_y.value ? "log" : "linear",
+      type: y_scale.value === "log" ? "log" : "linear",
       autorange: true,
     },
     margin: {
@@ -442,8 +451,27 @@ async function draw_plot() {
     },
     ...configWithSVGDownloadButton,
   };
-  await Plotly.react(plot_div.value as HTMLDivElement, [...theory_traces, ...data_traces], layout, config);
-  await Plotly.Plots.resize(plot_div.value as HTMLDivElement);
+  if (symlogCleanup) {
+    symlogCleanup();
+    symlogCleanup = null;
+  }
+
+  const isSymlog = y_scale.value === "symlog";
+
+  if (isSymlog) {
+    if (plot_div.value && typeof (plot_div.value as any).removeAllListeners === "function") {
+      (plot_div.value as any).removeAllListeners("plotly_relayout");
+    }
+    symlogCleanup = await renderSymlogPlot(plot_div.value as HTMLDivElement, [...theory_traces, ...data_traces], layout, config, {
+      axis: "y",
+      axisKey: "yaxis",
+      linthresh: symlog_linthresh.value,
+      maxLogTicks: 8,
+    });
+  } else {
+    await Plotly.react(plot_div.value as HTMLDivElement, [...theory_traces, ...data_traces], layout, config);
+    await Plotly.Plots.resize(plot_div.value as HTMLDivElement);
+  }
 }
 
 /**
@@ -527,9 +555,12 @@ function interp(x: number[], xp: number[], fp: number[]): number[] {
         >
         <label class="form-check-label" for="show_residuals">Residuals</label>
       </div>
-      <div class="col-auto form-check my-2">
-        <input id="log_y" v-model="log_y" type="checkbox" class="form-check-input" @change="draw_plot">
-        <label for="log_y" class="form-check-label">Log y</label>
+      <div class="col-auto">
+        <select id="y_scale" v-model="y_scale" class="form-select form-select-sm" @change="draw_plot">
+          <option value="linear">Linear</option>
+          <option value="log">Log</option>
+          <option value="symlog">Symlog</option>
+        </select>
       </div>
       <div class="col-auto form-check my-2">
         <input id="log_x" v-model="log_x" type="checkbox" class="form-check-input" @change="draw_plot">
@@ -577,6 +608,24 @@ function interp(x: number[], xp: number[], fp: number[]): number[] {
           @input="draw_plot"
         >
       </div>
+    </div>
+    <div class="row px-2 align-items-center" v-if="y_scale === 'symlog'">
+      <div class="col-auto">
+        <label for="symlog_linthresh_control" class="col-form-label">Symlog threshold</label>
+      </div>
+      <div class="col">
+        <input
+          id="symlog_linthresh_control"
+          v-model.number="symlog_linthresh_exp"
+          type="range"
+          min="-8"
+          max="0"
+          step="0.01"
+          class="form-range"
+          @input="snap_symlog_threshold()"
+        />
+      </div>
+      <div class="col-auto">{{ symlog_linthresh.toExponential(1) }}</div>
     </div>
     <div id="plot_div" ref="plot_div" class="flex-grow-1"></div>
   </div>
