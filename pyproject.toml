@@ -35,13 +35,13 @@ dependencies = [
 dev = [
     "ipython",
     "matplotlib", # for testing
-    "nbsphinx",
+    "myst-nb",
     "pre-commit",
     "pydantic",
     "pytest",
     "pytest-cov",
     "ruff",
-    "sphinx < 8.2",
+    "sphinx",
     "versioningit",
 ]
 full = ["wxpython", "ipython"]
