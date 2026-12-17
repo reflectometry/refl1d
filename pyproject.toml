@@ -22,7 +22,7 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-    "bumps==1.1.0rc1",
+    "bumps==1.1.0",
     "matplotlib",
     "numba",
     "numpy",
