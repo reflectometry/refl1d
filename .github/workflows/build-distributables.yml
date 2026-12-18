@@ -32,6 +32,9 @@ jobs:
         fetch-depth: 0
 
     - uses: conda-incubator/setup-miniconda@v4
+      env:
+        # Avoid failing setup when Miniforge's secondary mirror is unavailable.
+        MAMBA_MIRRORED_CHANNELS: '{"conda-forge": ["https://conda.anaconda.org/conda-forge"]}'
       with:
         auto-update-conda: true
         python-version: ${{ env.PYTHON_VERSION }}
