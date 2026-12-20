@@ -13,6 +13,7 @@
 
 import os
 import sys
+from docutils import nodes
 
 print("python %s" % sys.executable)
 
@@ -66,7 +67,7 @@ extensions = [
     "slink",
     #'wx_directive',
     #'numpydoc.numpydoc',
-    "nbsphinx",
+    "myst_nb",
 ]
 # plot_formats = [('png', 120), ('pdf', 50)] # Only make 80 dpi plots
 
@@ -302,31 +303,34 @@ except subprocess.CalledProcessError:
     except subprocess.CalledProcessError:
         git_tag = "master"
 
-nbsphinx_prolog = r"""
-{% set docname = 'doc/' + env.doc2path(env.docname, base=None)|string %}
+suppress_warnings = ["myst.header"]
 
-.. raw:: html
 
-    <div class="admonition note">
+def add_notebook_banner_html(app, doctree, docname):
+    if app.builder.format != "html" or not docname.startswith("notebooks/"):
+        return
+    rel_path = f"doc/{docname}.ipynb"
+    nb_filename = os.path.basename(docname) + ".ipynb"
+    banner_html = f"""<div class="admonition note">
       This page was generated from
-      <a class="reference external" href="https://github.com/reflectometry/refl1d/blob/<TAG>/{{ docname|e }}">{{ docname|e }}</a>.
-      [<a href="{{ env.docname.split('/')|last|e + '.ipynb' }}" class="reference download internal" download>Download notebook</a>.]
+      <a class="reference external" href="https://github.com/reflectometry/refl1d/blob/{git_tag}/{rel_path}">{rel_path}</a>.
+      [<a href="{nb_filename}" class="reference download internal" download>Download notebook</a>.]
       <br>
       Interactive online versions:
-      <span style="white-space: nowrap;"><a href="https://mybinder.org/v2/gh/reflectometry/refl1d/<TAG>?filepath={{ docname|e }}"><img alt="Binder badge" src="https://mybinder.org/badge_logo.svg" style="vertical-align:text-bottom"></a>.</span>
+      <span style="white-space: nowrap;"><a href="https://mybinder.org/v2/gh/reflectometry/refl1d/{git_tag}?filepath={rel_path}"><img alt="Binder badge" src="https://mybinder.org/badge_logo.svg" style="vertical-align:text-bottom"></a>.</span>
       <span style="white-space: nowrap;">
-        <a target="_blank" href="https://colab.research.google.com/github/reflectometry/refl1d/blob/<TAG>/{{ docname|e }}">
+        <a target="_blank" href="https://colab.research.google.com/github/reflectometry/refl1d/blob/{git_tag}/{rel_path}">
             <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/>
         </a>
       </span>
-    </div>
+    </div>"""
+    raw_node = nodes.raw("", banner_html, format="html")
+    doctree.insert(0, raw_node)
 
-.. raw:: latex
 
-    \nbsphinxstartnotebook{\scriptsize\noindent\strut
-    \textcolor{gray}{The following section was generated from
-    \sphinxcode{\sphinxupquote{\strut {{ docname | escape_latex }}}} \dotfill}}
-""".replace("<TAG>", git_tag)
+def setup(app):
+    app.connect("doctree-resolved", add_notebook_banner_html)
+
 
 # Generate API docs
 import genmods
